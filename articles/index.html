@@ -1,0 +1,22 @@
+---
+layout: articles
+title: Articles
+permalink: /articles/
+---
+<h1 class="mb-4">Articles</h1>
+
+{% assign articles = site.pages | where: 'layout', 'article' | sort: 'date' | reverse %}
+<ul class="list-unstyled d-grid gap-3 m-0">
+    {% for article in articles %}
+    <li class="card">
+        <div class="card-body">
+            <h2 class="h4"><a href="{{ article.url | relative_url }}">{{ article.title | escape }}</a></h2>
+            <p class="small text-body-secondary mb-2">
+                <time datetime="{{ article.date | date: '%Y-%m-%d' }}">{{ article.date | date: '%B %-d, %Y' }}</time>
+                {% if article.tags %} · {{ article.tags | join: ', ' | escape }}{% endif %}
+            </p>
+            <p class="mb-0">{{ article.summary | escape }}</p>
+        </div>
+    </li>
+    {% endfor %}
+</ul>

@@ -1,4 +1,9 @@
-# QA MCP: can better code search make an agent cheaper?
+---
+title: 'QA MCP: can better code search make an agent cheaper?'
+date: '2026-12-27'
+summary: An experiment in helping coding agents find relevant code and answer questions with fewer tokens.
+tags: [AI agents, Code search, MCP]
+---
 
 Agents are already quite good at navigating codebases with ordinary tools: text search, file reads, and a few iterations to trace the logic. So I started with a question: what if I gave an agent a better way to find its starting points?
 

@@ -1,0 +1,7 @@
+# Markdown pages in projects/ use the shared article layout.
+defaults:
+  - scope:
+      path: projects
+      type: pages
+    values:
+      layout: article

@@ -1,8 +1,13 @@
-# Building a personal Telegram agent with PicoClaw
+---
+title: Building a personal Telegram agent with PicoClaw
+date: '2026-12-26'
+summary: How I used PicoClaw and Telegram to save links, read news briefs, and run longer tasks on a small Azure VM.
+tags: [AI agents, PicoClaw, Telegram]
+---
 
 When I started reading about OpenClaw, I was curious whether I could get the same kind of help from an agent outside of coding. I wanted something I could message from my phone to save an article, sort through the news I follow, or check a few sites for a deal. I also wanted to decide exactly what the agent could do on the machine it ran on.
 
-I put the experiment on a small Azure Linux VM. PicoClaw is a lightweight agent written in Go, and I connected it to Telegram and tried several Azure-hosted models over API. Telegram became the interface for requests and results. A private GitHub repository held the skills, scripts, and versioned configuration for the setup.
+I put the experiment on a small Azure Linux VM. [PicoClaw](https://github.com/sipeed/picoclaw) is a lightweight agent written in Go, and I connected it to Telegram and tried several Azure-hosted models over API. Telegram became the interface for requests and results. A private GitHub repository held the skills, scripts, and versioned configuration for the setup.
 
 ## I started with a bookmark library
 
