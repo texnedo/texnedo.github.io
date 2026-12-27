@@ -83,4 +83,10 @@ flowchart TD
     Proxy -->|Selected traffic| Web["Public websites"]
 ```
 
-The project already saves me time on things I used to check by hand. It also gave me a practical way to learn which parts need a model and which parts benefit from ordinary code and persistent state. I'd like to measure how often the cheaper model picks the right tool, how frequently searches can verify their results, and how much each completed workflow actually costs.
+## Why I built my own
+
+In the second half of 2026, Meta introduced Muse, a personal agent that runs in a dedicated cloud VM, and OpenAI introduced dots in ChatGPT, which can work from their own cloud computers. [Meta’s Muse announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) · [OpenAI’s dots announcement](https://openai.com/index/introducing-dots/)
+
+PicoClaw was my experiment in building a personal agent around my own routines. Running it on a VM I manage let me pick the sources for my news brief, define what counts as a good bike deal, and decide which tasks warrant a stronger model. Building the tools also taught me where ordinary code and persistent state make the system more dependable.
+
+It already saves me time on things I used to check by hand. I’d like to measure how often the cheaper model picks the right tool, how often searches produce verifiable results, and what each completed workflow costs.
