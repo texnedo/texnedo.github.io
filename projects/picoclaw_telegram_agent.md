@@ -7,7 +7,7 @@ tags: [AI agents, PicoClaw, Telegram]
 
 Reading about OpenClaw made me curious about using an agent outside of coding and other work related purpouses. Could I message one from my phone to save an article, catch up on the news, or check for a deal, while keeping control over what it could do on the machine?
 
-The experiment runs on a small Azure Linux VM. [PicoClaw](https://github.com/sipeed/picoclaw) is a lightweight agent written in Go. Telegram handles requests and results, the agent calls Azure-hosted models over an API, and a private GitHub repository holds the skills, scripts, and versioned settings.
+The experiment runs on a small Azure Linux VM. [PicoClaw](https://github.com/sipeed/picoclaw) is a lightweight agent written in Go. Telegram handles requests and results, and a private GitHub repository holds the skills, scripts, and versioned settings. The PicoClaw gateway and queue worker call models deployed in Microsoft Foundry (formerly Azure AI Foundry) over an API. [Microsoft Foundry on Azure](https://azure.microsoft.com/en-us/products/ai-foundry/)
 
 ## Starting with a bookmark library
 
@@ -48,6 +48,10 @@ LLM_QUEUE_PROFILE_DEEP_AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-5-2025-08-07
 
 Compact source notes and a cap on the requested completion size help control spend. The worker estimates token usage before each call and records the provider’s reported usage when available. The queue’s per-minute limits keep requests within the configured rate.
 
+![Microsoft Foundry dashboard showing GPT-5-mini request counts and prompt and completion token usage](./images/picoclaw_bot_4.png)
+
+*Microsoft Foundry usage for the GPT-5-mini deployment on December 26–27, 2026. The dashboard shows 150 requests and 1.23 million tokens, including 1.19 million prompt tokens.*
+
 ## Deal searches and trip planning
 
 For sport equipment or other deals, the agent checks the actual product page for the right size and compares fit and components against my requirements. A trip-planning run used Playwright to compare lodging near Schweitzer and Mt. Bachelor, checking dates, occupancy, total cost, and cancellation terms on booking pages. The agent returns a shortlist, and I handle any purchase or reservation. The setup also checks campground availability and sends stock alerts.
@@ -85,7 +89,7 @@ flowchart TD
 
     Git -.->|Repository source| Updater
     Chat <-->|Requests and results| Gateway
-    Gateway -->|Routine calls| Models["Azure-hosted model APIs"]
+    Gateway -->|Routine calls| Models["Microsoft Foundry model APIs"]
     Worker -->|Queued calls by profile| Models
     Proxy -->|Selected traffic| Web["Public websites"]
 ```
