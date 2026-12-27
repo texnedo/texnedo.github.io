@@ -5,25 +5,27 @@ summary: How I used PicoClaw and Telegram to save links, read news briefs, and r
 tags: [AI agents, PicoClaw, Telegram]
 ---
 
-When I started reading about OpenClaw, I was curious whether I could get the same kind of help from an agent outside of coding. I wanted something I could message from my phone to save an article, sort through the news I follow, or check a few sites for a deal. I also wanted to decide exactly what the agent could do on the machine it ran on.
+Reading about OpenClaw made me curious about using an agent outside of coding and other work related purpouses. Could I message one from my phone to save an article, catch up on the news, or check for a deal, while keeping control over what it could do on the machine?
 
-I put the experiment on a small Azure Linux VM. [PicoClaw](https://github.com/sipeed/picoclaw) is a lightweight agent written in Go, and I connected it to Telegram and tried several Azure-hosted models over API. Telegram became the interface for requests and results. A private GitHub repository held the skills, scripts, and versioned configuration for the setup.
+The experiment runs on a small Azure Linux VM. [PicoClaw](https://github.com/sipeed/picoclaw) is a lightweight agent written in Go. Telegram handles requests and results, the agent calls Azure-hosted models over an API, and a private GitHub repository holds the skills, scripts, and versioned settings.
 
-## I started with a bookmark library
+## Starting with a bookmark library
 
-The first workflow was simple. I forward a link to the bot, and it saves the URL with a short summary, category, and tags in a SQLite database on the VM. Later I can ask Telegram for that distributed systems article I saved a few weeks ago. A Python helper searches the database, and the model gets a shortlist to work with.
+The first workflow was simple. Forward a link in Telegram and the bot saves it with a short summary, category, and tags in a SQLite database on the VM. When I ask for that distributed systems article from a few weeks ago, a Python helper searches the database and gives the model a shortlist.
 
 ![PicoClaw showing saved links from the bookmark library in Telegram](./images/picoclaw_bot_1.png)
 
-That set the pattern for the rest of the project. I develop and test the tools locally with Codex and a stronger coding model. The deployed agent uses a less expensive model to interpret requests, choose a skill, and call a tool with a narrow interface. The Python code owns the database queries and writes. Giving the runtime model a small set of reliable operations made it easier to use a cheaper model for routine work.
+The bookmark library set the pattern for the other skills. I build and test the tools locally with Codex and a stronger coding model. In Telegram, a cheaper model interprets the request and chooses a tool. Python handles the database queries and writes.
+
+Getting the cheaper model to use the tools consistently took several rounds of refining the skill instructions and trying them in Telegram. The queue skill, for example, spells out when to hand off a job, what the JSON should contain, and which command to run from the workspace. Those details matter when the agent has a small set of permitted operations to work with.
 
 ## News briefs exposed the limits of a live chat turn
 
-I wanted a briefing tailored to the sources and topics I actually follow, including AI, machine learning, distributed systems, economics, and politics. The news skill starts with feeds and search results, groups duplicate coverage, then checks the most relevant stories against accessible sources. It passes short source notes to the synthesis step. That keeps the amount of text sent to the model manageable and gives me links I can follow from the Telegram brief. I also experimented with sending the digest as a voice message.
+The briefing follows the topics and sources I care about, from AI and distributed systems to economics and politics. The news skill starts with feeds and search results, groups duplicate coverage, and checks the most relevant stories against accessible sources. Short source notes keep the synthesis prompt manageable, and the Telegram brief includes links to the coverage. The digest can also arrive as a voice message.
 
 ![A personalized news briefing from PicoClaw in Telegram](./images/picoclaw_bot_3.png)
 
-A brief with several articles could take multiple model calls. If I hit an Azure rate limit halfway through, the whole chat turn could fail. I built a small Python queue so that work could continue in the background. The agent submits a JSON task with a list of calls and a model profile. A separate `systemd` service runs the calls one at a time, writes progress and results to JSON files on disk, and picks up pending work after a restart. It paces calls against a rolling requests-per-minute and tokens-per-minute budget and schedules retries when the provider throttles it. A periodic heartbeat checks for finished tasks and delivers the result back to Telegram.
+An Azure rate limit (since the goal was to keep the project under strict budget control) halfway through a brief could end the entire chat turn. A small Python queue lets that work continue in the background. The agent submits a JSON task with a list of calls and a model profile. A separate `systemd` service runs the calls one at a time, saves progress and results to disk, and picks up pending work after a restart. It paces calls against rolling request and token limits and schedules retries when the provider throttles it. A periodic heartbeat checks for completed jobs and delivers the results back to Telegram.
 
 ![Telegram conversation showing how the PicoClaw agent uses the LLM task queue](./images/picoclaw_bot_2.png)
 
@@ -38,29 +40,29 @@ The PicoClaw gateway uses GPT-5-mini for the main Telegram session, with DeepSee
 }
 ```
 
-I used DeepSeek and GPT-5 for background jobs. The agent requests a queue profile such as `default` or `deep`, and the worker maps it to a deployment configured in its environment. I use `deep` for demanding synthesis. This setting binds that profile to a specific GPT-5 deployment.
+The queue uses DeepSeek and GPT-5 for background jobs. The agent requests a profile such as `default` or `deep`, and the worker maps it to a deployment configured in its environment. The `deep` profile is reserved for demanding synthesis and points to this GPT-5 deployment.
 
 ```dotenv
 LLM_QUEUE_PROFILE_DEEP_AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-5-2025-08-07
 ```
 
-I keep source notes compact and cap the requested completion size. The worker estimates token usage before a call and records the provider's reported usage when available. The model and prompt choices help control spend, while the queue's per-minute limits manage throughput.
+Compact source notes and a cap on the requested completion size help control spend. The worker estimates token usage before each call and records the provider’s reported usage when available. The queue’s per-minute limits keep requests within the configured rate.
 
-## From product listings to trip planning
+## Deal searches and trip planning
 
-I wanted to spend less time checking retailers and local listings for sports equipment. A mountain-bike search is a good example. A search result can show a promising price even when the retailer only has the wrong size in stock. The bike skill checks the rendered product page for the exact size, compares geometry and components against my requirements, and flags used listings with missing information.
+For sport equipment or other deals, the agent checks the actual product page for the right size and compares fit and components against my requirements. A trip-planning run used Playwright to compare lodging near Schweitzer and Mt. Bachelor, checking dates, occupancy, total cost, and cancellation terms on booking pages. The agent returns a shortlist, and I handle any purchase or reservation. The setup also checks campground availability and sends stock alerts.
 
-I used the same approach for a trip planner. In one experiment comparing lodging near Schweitzer and Mt. Bachelor, the question was which stay worked for the trip once dates, occupancy, total cost, and cancellation terms were taken into account. Playwright drives Chrome through dynamic search and booking pages. The planner checks finalists against the selected stay, keeps estimates separate from confirmed prices, and returns a shortlist with direct links. I make the purchase or reservation myself.
+## Where web access breaks down
 
-I also tried the setup for campground availability and stock alerts, where the useful output is often a short message when something changes.
+Web access turned out to be one of the biggest limits. Enough sites challenged or blocked browser requests from the VM’s Azure IP to leave gaps in shopping, travel, and news searches. On accessible sites, a rendered browser can check prices and inventory that only appear after JavaScript runs.
 
-Browser work also exposed a deployment issue. Some sites returned blocks or challenges from the VM's Azure IP. I added a dedicated Proton VPN route for selected browser sessions and HTTP checks through a local SOCKS proxy. Those requests can use a non-Azure IP while Telegram and model API traffic keep their normal route. When a site requires a login, presents a CAPTCHA, or still denies access, I leave that option unverified and use other sources where possible.
+For now, selected browser sessions and HTTP checks go through a local SOCKS proxy backed by Proton VPN. Those requests use a non-Azure IP, while Telegram and model API calls stay on the VM’s normal route. That helps with some sites. When a page requires a login, presents a CAPTCHA, or still denies access, the agent turns to another source where possible and marks the missing details as unverified.
 
 ## How the VM runs and updates the agent
 
-I edit and test skills locally, then push them with any configuration changes to the private repository. A `systemd` timer on the VM checks for updates, and an on-demand path watcher lets me request an immediate pull and restart through Telegram. The host-side updater uses its own Git deploy key, pulls with a fast-forward-only policy, and restarts the PicoClaw gateway and queue worker. The scheduled path restarts them when the checked-out commit changes.
+After local testing, skill and config changes go into the private Git repository. A `systemd` timer checks for updates, and a path watcher lets me request an immediate pull and restart through Telegram. The host-side updater uses its own deploy key, pulls with a fast-forward-only policy, and restarts the gateway and queue worker. A scheduled check restarts the services when the checked-out commit changes.
 
-PicoClaw's tools operate within a restricted `workspace/` directory. The VM keeps the deploy key and service management outside that workspace. The agent can write a structured update request for the host service to handle, and it can read the status the updater writes back. The bookmark database and queue state live on the VM as runtime data. Git tracks the skills and configuration that define the workflows.
+The file and shell tools are scoped to a restricted `workspace/` directory. The agent can submit queue jobs through a Python helper or write a structured config-update request and read the result. The host service accepts a specific `pull-config` action and owns the deploy key and restarts. Live model settings and credentials stay in the VM’s service configuration. The bookmark database and queue state stay on the VM as runtime data.
 
 ```mermaid
 flowchart TD
@@ -92,6 +94,6 @@ flowchart TD
 
 In the second half of 2026, Meta introduced Muse, a personal agent that runs in a dedicated cloud VM, and OpenAI introduced dots in ChatGPT, which can work from their own cloud computers. [Meta’s Muse announcement](https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/) · [OpenAI’s dots announcement](https://openai.com/index/introducing-dots/)
 
-PicoClaw was my experiment in building a personal agent around my own routines. Running it on a VM I manage let me pick the sources for my news brief, define what counts as a good bike deal, and decide which tasks warrant a stronger model. Building the tools also taught me where ordinary code and persistent state make the system more dependable.
+PicoClaw was my experiment in building an agent around my own routines. Running it on a VM I manage gave me control over the sources in my news brief, the criteria for local deals, and the actions the agent can take. It already saves me time on things I used to check by hand.
 
-It already saves me time on things I used to check by hand. I’d like to measure how often the cheaper model picks the right tool, how often searches produce verifiable results, and what each completed workflow costs.
+Next, I want to try newer, more capable models on the same workflows. The goal is to improve response quality and tool selection while keeping the bot within budget. Tracking how often the agent returns a verifiable result and what each completed workflow costs will give me a way to compare.
