@@ -17,6 +17,13 @@
         .article-content { overflow-wrap: anywhere; }
         .article-content h2, .article-content h3 { margin-top: 2rem; }
         .article-content img { display: block; max-width: 100%; height: auto; margin: 1.5rem auto; }
+        main.container.article-wide-figures { max-width: 80rem; }
+        .article-wide-figures article > header,
+        .article-wide-figures .article-content > :not(.article-figure-wide),
+        .article-figure-wide figcaption { max-width: 49rem; margin-inline: auto; }
+        .article-figure > a { display: block; overflow-x: auto; }
+        .article-content .article-figure img { width: 100%; min-width: 30rem; max-width: none; margin: 0 0 .5rem; }
+        .article-content .article-figure-wide img { min-width: 46rem; }
         .article-content pre { padding: 1rem; background: var(--bs-tertiary-bg); border-radius: .375rem; }
         .article-content table { display: block; overflow-x: auto; margin-bottom: 1rem; }
         .article-content th, .article-content td { padding: .5rem; border: 1px solid var(--bs-border-color); }
@@ -31,7 +38,7 @@
         </div>
     </nav>
 
-    <main class="container py-5">
+    <main class="container py-5{% if page.wide_figures %} article-wide-figures{% endif %}">
         {{ content }}
     </main>
 </body>

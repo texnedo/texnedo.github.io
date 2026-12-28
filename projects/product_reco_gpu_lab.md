@@ -3,6 +3,7 @@ title: 'Building a Qwen reranking lab on a single T4'
 date: '2026-12-27'
 summary: Fine-tuning Qwen on Amazon shopping queries and measuring how batching and KV caching affect inference on a T4.
 tags: [GPU inference, Azure ML, Ranking]
+wide_figures: true
 ---
 
 I started this lab to get hands-on experience optimizing language-model inference. A small model gave me something I could serve myself, so I could work through what happens during a request, change how the server runs it, and measure where the time goes.
@@ -99,9 +100,21 @@ I expected a cap of 32 candidates per forward to help keep the GPU busy. In the 
 
 The padding numbers gave me something concrete to change. Length-aware batching groups similarly sized prompts when that reduces padding, then maps scores back to the original products. At cap 2 in a matched replay, length ordering reduced padding from **11.0% to 1.8%** and raised throughput from **1.252 to 1.385 requests/s**. With prefix caching enabled, **cap 4** gave the highest throughput in the sweep, at **1.745 requests/s**. Cap 8 had a slightly lower p95 and used more memory. The follow-up throughput experiments used a cap of four. [Uncached, length-aware, and cached sweeps][benchmarks]
 
+<figure class="my-4 article-figure article-figure-wide">
+  <a href="./images/gpu_lab_batch_size.png"><img src="./images/gpu_lab_batch_size.png" alt="Grafana panels comparing prompt encoding time, model forward time, actual batch size, and model concurrency." loading="lazy" decoding="async"></a>
+  <figcaption class="small text-body-secondary">In the later matched comparison, the earlier run around 17:45 used a cap of four candidates per forward. The run around 18:15 used a cap of 32. Prompt encoding times were similar, and each replay had one request in flight at a time.</figcaption>
+</figure>
+
 ## Reusing KV state across products
 
-I had been thinking about KV caches in the context of token generation. In this lab, each candidate only needs a score. The opportunity was at the start of the prompt, where every candidate for a query repeats the fixed instructions and the query itself. The shared prefix can extend further wherever the leading token IDs match. In a causal transformer, the keys and values at those positions depend only on that prefix. The server can prefill it once per request and reuse its KV state when scoring each candidate's remaining tokens.
+When I went back through transformer attention, I was thinking of KV caching in its usual role during token generation. Each layer can keep the keys and values it computed for the tokens so far. On the next decoding step, the new token can attend to those cached tensors, and the model adds the new token's keys and values to the cache. The reranker finishes as soon as it reads the `yes` and `no` logits at the last input position. A cache saved for subsequent decoding would go unused. [How KV caching works][kv-theory]
+
+The reason to cache showed up when I looked at the inputs for a single shopping query. Each candidate prompt starts with the same instructions and query, then branches into its own product text. In a causal transformer, a prefix token can only attend to itself and earlier tokens. A different product later in the prompt therefore leaves the prefix's keys and values reusable at each layer. The server checks the leading token IDs after encoding, then runs that shared prefix through the model once. Each candidate's remaining tokens still attend to the prefix through its cached keys and values. The saving comes from skipping the repeated computation for the prefix. [Prefix cache implementation][prefix-impl]
+
+<figure class="my-4 article-figure">
+  <a href="./images/gpu_lab_kv_cache.png"><img src="./images/gpu_lab_kv_cache.png" alt="Grafana shows about 38% of logical input token positions reused in the earlier run and zero reuse in the later run." loading="lazy" decoding="async"></a>
+  <figcaption class="small text-body-secondary">In the later comparison with the original settings, the dynamic cache reused about 38% of logical input positions. The fixed-prefix series stays at zero because this mode builds the shared prefix per request.</figcaption>
+</figure>
 
 In two paired passes over 128 queries, dynamic request-prefix caching raised throughput **24.8–27.4%** and cut client p95 by **295–319 ms**. Both arms used a cap of four and length ordering. A broader comparison used the same settings and replayed a seeded sample of 512 from **8,956 loaded queries**. The server had requested 10,000. [Tracked 128-query confirmation][milestone]
 
@@ -115,9 +128,34 @@ In two paired passes over 128 queries, dynamic request-prefix caching raised thr
 
 On that replay, prefix caching skipped **38.0%** of logical input token positions and delivered **22.9% more throughput**. Client p95 fell by **268.6 ms**. The top-ten product set changed on **24 of 512 queries**. Tracking membership alongside mean NDCG@10 makes those per-query changes visible. One client sent requests sequentially. The saved run ID is `t4-prefix-cache-10k-bank-sample-cad89143ffd0`.
 
-The request-level result made me wonder whether the fixed instruction prefix could be reused across requests as well. The first two-level implementation cached it at startup and copied it before extending it with the query. Profiling showed where the extra time went. In a 1,000-query replay, two-level caching with a copy ran at **1.876 requests/s** versus **1.924** for dynamic caching. Preallocating request KV storage brought it up to **1.949 requests/s** and brought client p95 down to **1,172.4 ms** from **1,206.1 ms** for the copying variant. The two versions of the two-level cache returned the same top-ten membership on all 1,000 queries. The saved run ID is `t4-preallocated-prefix-1000-c8b82cab8fc3`.
+The request-level result made me wonder whether the fixed instructions could be reused across queries as well. That gave the cache two levels. The server computes the instruction prefix at startup, then extends it through the shared tokens for the current query. The first implementation cloned the fixed cache before each extension, and the scorer also prepared private KV state for each candidate batch so different products could append their own tokens. Those copies take time and memory. A short prefix or a small candidate set leaves less repeated computation to save.
+
+The 1,000-query replay showed where the extra time went. Copying the fixed cache averaged **4.14 ms per request**, before computing the query extension. Two-level caching with a copy delivered **1.876 requests/s**, compared with **1.924** for dynamic caching. Preallocating storage let the server reset the visible cache length to the instruction prefix and write each query's extension into the same buffer. That brought throughput to **1.949 requests/s** and client p95 to **1,172.4 ms**, down from **1,206.1 ms** for the copying variant. The two versions of the two-level cache returned the same top-ten membership on all 1,000 queries. The saved run ID is `t4-preallocated-prefix-1000-c8b82cab8fc3`.
 
 Reusing KV buffers across candidate batches within a request cut mean batch-cache preparation from about **4.5 ms to 2.0 ms** and reduced sampled peak VRAM from **1,757 to 1,629 MiB**. The benchmark ran two 128-query passes with the arm order reversed. All 128 ranking lists matched in each pass. End-to-end throughput moved **−1.34%** in one pass and **+3.80%** in the other. The memory saving repeated across both passes. [Cache modes and profiling controls][cache]
+
+## Comparing the original and tuned serving settings
+
+To see what the changes added up to, I replayed the same **512 queries and 10,097 query–product pairs** with one sequential client. The original configuration used a batch cap of 32, candidate order, and no KV caching. The tuned configuration used a cap of four, length ordering, and dynamic prefix caching. The candidate sets, their order before batching, and the encoded prompts matched on every request.
+
+From the original settings to the tuned setup, throughput went from **1.227 to 1.923 requests/s**, a **56.7% increase**. Client p95 fell from **1.742 s to 1.222 s**, a **29.8% reduction**. That comparison covers the combined effect of the batch cap, length ordering, and caching.
+
+<figure class="my-4 article-figure article-figure-wide">
+  <a href="./images/gpu_lab_qps_latency_diff.png"><img src="./images/gpu_lab_qps_latency_diff.png" alt="Grafana throughput and latency panels show the tuned run near two requests per second and the later baseline near 1.2 requests per second." loading="lazy" decoding="async"></a>
+  <figcaption class="small text-body-secondary">The shorter window on the left is the tuned run. The longer window on the right is the batch-32 baseline. Grafana shows rolling server latency estimates. The p95 figures above come from all measured client requests.</figcaption>
+</figure>
+
+<figure class="my-4 article-figure article-figure-wide">
+  <a href="./images/gpu_lab_batching_candidates_kv_cache.png"><img src="./images/gpu_lab_batching_candidates_kv_cache.png" alt="Grafana compares batches and candidates per request alongside prefix reuse and cache stage latency." loading="lazy" decoding="async"></a>
+  <figcaption class="small text-body-secondary">Candidate counts follow a similar pattern in both windows. With the cap of four, most queries span several forwards. Prefix-cache stage timings appear during the tuned run.</figcaption>
+</figure>
+
+Overall padding fell from **22.8% to 5.3%**. Mean NDCG@10 was **0.850626** for the original settings and **0.850785** for the tuned run. The top-ten product set changed on **23 queries**.
+
+<figure class="my-4 article-figure article-figure-wide">
+  <a href="./images/gpu_lab_quality.png"><img src="./images/gpu_lab_quality.png" alt="Grafana plots ranking quality and shows lower batch padding and overall padding in the tuned run." loading="lazy" decoding="async"></a>
+  <figcaption class="small text-body-secondary">Ranking quality is shown as a rolling mean. The padding panels show how length ordering and the smaller batch cap reduced the share of allocated token slots used for padding.</figcaption>
+</figure>
 
 ## One query from the logs
 
@@ -153,3 +191,5 @@ The runner also provides a starting point for a more automated tuning loop. An a
 [milestone]: https://github.com/texnedo/product_reco_gpu_lab/blob/4af452183168e701b083eef9c97eb2ac3ad1ea2b/benchmarks/serving/t4/milestone-batch4/results.json
 [cache]: https://github.com/texnedo/product_reco_gpu_lab/blob/4af452183168e701b083eef9c97eb2ac3ad1ea2b/README.md#run-the-minimal-serving-prototype
 [prompt]: https://github.com/texnedo/product_reco_gpu_lab/blob/4af452183168e701b083eef9c97eb2ac3ad1ea2b/config/prompts/esci_v1.txt
+[kv-theory]: https://huggingface.co/docs/transformers/main/en/cache_explanation
+[prefix-impl]: https://github.com/texnedo/product_reco_gpu_lab/blob/4af452183168e701b083eef9c97eb2ac3ad1ea2b/src/prefix_cache.py
