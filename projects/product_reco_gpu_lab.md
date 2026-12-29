@@ -6,11 +6,13 @@ tags: [GPU inference, Azure ML, Ranking]
 wide_figures: true
 ---
 
-Started this lab to get hands-on experience optimizing language-model inference. A small model gave me something I could serve myself, so I could work through what happens during a request, change how the server runs it, and measure where the time goes.
+I started this lab to get hands-on experience optimizing language-model inference. A small model gave me something I could serve myself, so I could work through what happens during a request, change how the server runs it, and measure where the time goes.
 
-Product ranking was a natural fit given my background in ads. Amazon's ESCI dataset supplied real shopping queries, candidate products, and relevance judgments, and Qwen3-Reranker-0.6B was small enough to run on a single T4. Getting it ready for that workload became a learning project of its own. It gave me a reason to work through LoRA and run GPU fine-tuning jobs in Azure ML before getting to the serving experiments. Batching appeared to be more nuanced then I thought initially, but with later KV caching optimizations allowed to boost QPS even on the same T4 setup.
+Product ranking was a natural fit given my background in ads. Amazon's ESCI dataset supplied real shopping queries, candidate products, and relevance judgments, and Qwen3-Reranker-0.6B was small enough to run on a single T4. [ESCI dataset][esci] · [Qwen model card][qwen]
 
-A coding agent helped build the lab and was used as a tutor along the way as this is a primary goal here. Part of the exercise was being able to read, modify, and debug the code as if I'd written it myself. The experiments gave me a way to check my understanding against what actually happened on the GPU. [Project repository][repo]
+Getting it ready for that workload became a learning project of its own. It gave me a reason to work through LoRA and run GPU fine-tuning jobs in Azure ML before getting to the serving experiments. Batching turned out to be more nuanced than I expected. On the same T4, the tuned setup delivered **56.7% more queries per second (QPS)** than the uncached batch-32 baseline on a matched 512-query replay.
+
+A coding agent helped build the lab and doubled as a tutor. Part of the exercise was being able to read, modify, and debug the code as if I'd written it myself. The experiments gave me a way to check my understanding against what actually happened on the GPU. [Project repository][repo]
 
 ## Teaching the reranker what relevance means
 
@@ -26,7 +28,7 @@ Before the inference experiments could start, there was a model to fine-tune. Ge
 
 Once the first jobs were running, I wanted to see what happened if the same training budget covered more queries. The fifth run sampled **119,959 pairs from 10,000 queries**. The sixth sampled **120,000 pairs from 20,000 queries**, with the per-query cap reduced from twelve pairs to six. They took 3,749 and 3,750 optimizer steps respectively and used the same learning rate. The broader sample improved held-out ranking even as full-epoch RankNet loss rose from **0.4434** to **0.4944**.
 
-Checkpoint selection used 250 development queries, with final evaluation on a separate 750-query holdout. The final run's development NDCG@10 peaked at **0.8705 at step 2,500**, and that checkpoint supplied the exported model. NDCG@10 gives more credit for putting higher-grade products near the top of the first ten results. Direct precision and recall count Exact and Substitute products as relevant.
+Checkpoint selection used 250 development queries, with final evaluation on a separate 750-query holdout. The final run's development [NDCG@10](https://en.wikipedia.org/wiki/Discounted_cumulative_gain) peaked at **0.8705 at step 2,500**, and that checkpoint supplied the exported model. NDCG@10 gives more credit for putting higher-grade products near the top. This project grades Exact, Substitute, Complement, and Irrelevant as 3, 2, 1, and 0, and divides the top-ten score by the score of the ideal top ten for those candidates. Direct precision and recall count Exact and Substitute products as relevant.
 
 | Model on the 750-query holdout | NDCG@10 | Direct precision@10 | Direct recall@10 |
 | --- | ---: | ---: | ---: |
@@ -34,13 +36,13 @@ Checkpoint selection used 250 development queries, with final evaluation on a se
 | LoRA v5 · 10,000 training queries | 0.8544 | 85.70% | 62.97% |
 | LoRA v6 · 20,000 training queries | **0.8616** | **86.23%** | **63.51%** |
 
-The baseline comparison includes the text cleanup added in later runs. The v5 and v6 comparison holds that preprocessing fixed. Their NDCG@10 difference was **+0.0072**, with a paired 95% bootstrap interval of **+0.0017 to +0.0125** across the holdout queries. [Training report and configurations][training]
+The archived base-model run used uncleaned product text. Later runs added HTML and whitespace cleanup, so the baseline-to-v6 result reflects both the input cleanup and fine-tuning. V5 and v6 use the same preprocessing and evaluation queries. Their NDCG@10 difference was **+0.0072**, with a paired 95% bootstrap interval of **+0.0017 to +0.0125** across the holdout queries. [Training report and configurations][training]
 
 ## The serving lab and experiment loop
 
 With a checkpoint ready to serve, I wanted a setup that could stay available for development without keeping a GPU running all day. An inexpensive Linux VM handles editing, agent sessions, and analysis, with SSH and VS Code Remote access from my laptop. A separate Azure VM with a Tesla T4 starts when there is an experiment to run. The CLI agent uses scoped SSH access and a repo runbook to update the staging checkout and launch benchmarks.
 
-The FastAPI service loads the merged checkpoint and labeled ESCI candidate pools at startup. `GET /queries` lists the loaded queries. On `POST /rank`, the service looks up the query's candidates, encodes the instruction, query, and product fields for each candidate, then runs length-aware batches through Qwen. It maps scores back to products, computes quality against the ESCI judgments, and returns the top ten with timings. The saved candidate pool stands in for the retrieval stage of a shopping system. [Serving code][server]
+The FastAPI service loads the merged checkpoint and labeled ESCI candidate pools at startup. `GET /queries` lists the loaded queries. On `POST /rank`, the service looks up the query's candidates, encodes the instruction, query, and product fields for each candidate, then scores the candidates in batches through Qwen. It maps scores back to products, computes quality against the ESCI judgments, and returns the top ten with timings. The lab reranks the supplied candidate pools for queries in the bank. For the serving runs, those pools come from the US portion of the ESCI Small test split, with the merged model running in FP16 and a 512-token cap per input. [Serving code][server]
 
 ```mermaid
 flowchart TB
@@ -90,9 +92,9 @@ flowchart TB
 
 The early benchmarks were two panes in tmux on the GPU box, with Grafana open to watch the run. That worked for the first baseline. Once there were several configurations to compare, I needed to be able to replay the same workload a few days later and know it was the same experiment.
 
-The runner treats each YAML configuration as an arm. It starts a fresh server, checks readiness and effective settings, warms up the model, then replays the same saved queries in the same order. The runs below use candidate seed 10 and exclude ten warm-up requests per arm. The checkpoint and prompt stay fixed for serving comparisons. Server diagnostics fingerprint the candidate sets, their order, and the encoded prompts to verify that both arms scored the same inputs.
+The runner treats each YAML configuration as an arm. It starts a fresh server, checks readiness and effective settings, warms up the model, then replays the same saved queries in the same order. The runs below use candidate seed 10 and exclude ten warm-up requests per configuration. One sequential client sends requests one at a time on a single T4. The checkpoint and prompt stay fixed across serving configurations. Server diagnostics fingerprint the candidate sets, their order, and the encoded prompts to verify that both arms scored the same inputs.
 
-Each run gets an ID, a manifest, and client and server JSONL files. The report pairs requests and summarizes completed requests per second, products scored per second, client p50 and p95, server timings, padding, and top-ten agreement. Prometheus and Grafana show how application metrics and host and GPU counters move during a run. The numbers below come from the saved replay reports. Peak VRAM figures are device samples, and client p95 is calculated from individual request timings. [Runner contract][contract] · [Grafana dashboard][dashboard]
+Each run gets an ID, a manifest, and client and server JSONL files. The report pairs requests and summarizes completed requests per second, products scored per second, client p50 and p95, server timings, padding, and top-ten agreement. Prometheus and Grafana show how application metrics and host and GPU counters move during a run. Replay NDCG@10 describes ranking quality on the served query sample. The training table above measures checkpoint quality on the 750-query holdout. Client p95 comes from the per-request timings in the replay logs, and peak VRAM comes from device samples. [Runner contract][contract] · [Grafana dashboard][dashboard]
 
 ## Why the smallest batches won at first
 
@@ -102,7 +104,7 @@ The padding numbers gave me something concrete to change. Length-aware batching 
 
 <figure class="my-4 article-figure article-figure-wide">
   <a href="./images/gpu_lab_batch_size.png"><img src="./images/gpu_lab_batch_size.png" alt="Grafana panels comparing prompt encoding time, model forward time, actual batch size, and model concurrency." loading="lazy" decoding="async"></a>
-  <figcaption class="small text-body-secondary">In the later matched comparison, the earlier run around 17:45 used a cap of four candidates per forward. The run around 18:15 used a cap of 32. Prompt encoding times were similar, and each replay had one request in flight at a time.</figcaption>
+  <figcaption class="small text-body-secondary">The two windows are from the later comparison of the full serving configurations. The tuned run on the left capped batches at four. The original settings on the right allowed up to 32. Prompt encoding times were similar in both windows.</figcaption>
 </figure>
 
 ## Reusing KV state across products
@@ -113,10 +115,12 @@ The reason to cache showed up when I looked at the inputs for a single shopping 
 
 <figure class="my-4 article-figure">
   <a href="./images/gpu_lab_kv_cache.png"><img src="./images/gpu_lab_kv_cache.png" alt="Grafana shows about 38% of logical input token positions reused in the earlier run and zero reuse in the later run." loading="lazy" decoding="async"></a>
-  <figcaption class="small text-body-secondary">In the later comparison with the original settings, the dynamic cache reused about 38% of logical input positions. The fixed-prefix series stays at zero because this mode builds the shared prefix per request.</figcaption>
+  <figcaption class="small text-body-secondary">The tuned run on the left reused about 38% of logical input positions. The original settings on the right used no cache. Fixed-prefix reuse stays at zero in the tuned run because dynamic caching builds the prefix per request.</figcaption>
 </figure>
 
-In two paired passes over 128 queries, dynamic request-prefix caching raised throughput **24.8–27.4%** and cut client p95 by **295–319 ms**. Both arms used a cap of four and length ordering. A broader comparison used the same settings and replayed a seeded sample of 512 from **8,956 loaded queries**. The server had requested 10,000. [Tracked 128-query confirmation][milestone]
+### Cache on and off at batch cap four
+
+In two paired passes over 128 queries, dynamic request-prefix caching raised throughput **24.8–27.4%** and cut client p95 by **295–319 ms**. Both configurations used a cap of four and length ordering. For the 512-query follow-up, the cache-off measurements came from the completed portion of an earlier replay. The cached server scored those exact inputs once, using the same seeded sample from **8,956 loaded queries**. The server had requested 10,000. The benchmark archive includes the YAML and fixed query list for the 128-query runs. [Tracked 128-query confirmation][milestone] · [Benchmark archive][benchmarks]
 
 | Batch cap 4 · 512 matched queries | Cache off | Dynamic prefix cache |
 | --- | ---: | ---: |
@@ -126,7 +130,9 @@ In two paired passes over 128 queries, dynamic request-prefix caching raised thr
 | Sampled peak VRAM | 1,373 MiB | 1,697 MiB |
 | Mean NDCG@10 | 0.850922 | 0.850785 |
 
-On that replay, prefix caching skipped **38.0%** of logical input token positions and delivered **22.9% more throughput**. Client p95 fell by **268.6 ms**. The top-ten product set changed on **24 of 512 queries**. Tracking membership alongside mean NDCG@10 makes those per-query changes visible. One client sent requests sequentially. The saved run ID is `t4-prefix-cache-10k-bank-sample-cad89143ffd0`.
+On that replay, prefix caching skipped **38.0%** of logical input token positions and delivered **22.9% more throughput**. Client p95 fell by **268.6 ms**. The top-ten product set changed on **24 of 512 queries**. Tracking membership alongside mean NDCG@10 makes those per-query changes visible. The saved run ID is `t4-prefix-cache-10k-bank-sample-cad89143ffd0`.
+
+### Keeping the instruction prefix across requests
 
 The request-level result made me wonder whether the fixed instructions could be reused across queries as well. That gave the cache two levels. The server computes the instruction prefix at startup, then extends it through the shared tokens for the current query. The first implementation cloned the fixed cache before each extension, and the scorer also prepared private KV state for each candidate batch so different products could append their own tokens. Those copies take time and memory. A short prefix or a small candidate set leaves less repeated computation to save.
 
@@ -136,7 +142,7 @@ Reusing KV buffers across candidate batches within a request cut mean batch-cach
 
 ## Comparing the original and tuned serving settings
 
-To see what the changes added up to, I replayed the same **512 queries and 10,097 query–product pairs** with one sequential client. The original configuration used a batch cap of 32, candidate order, and no KV caching. The tuned configuration used a cap of four, length ordering, and dynamic prefix caching. The candidate sets, their order before batching, and the encoded prompts matched on every request.
+To see what the changes added up to, I ran one warmed replay per configuration on the same T4. Each replay covered **512 queries and 10,097 query–product pairs**. The original lab settings used a batch cap of 32, candidate order, and no KV caching. The tuned configuration used a cap of four, length ordering, and dynamic prefix caching. The candidate sets, their order before batching, and the encoded prompts matched on every request.
 
 From the original settings to the tuned setup, throughput went from **1.227 to 1.923 requests/s**, a **56.7% increase**. Client p95 fell from **1.742 s to 1.222 s**, a **29.8% reduction**. That comparison covers the combined effect of the batch cap, length ordering, and caching.
 
@@ -150,18 +156,20 @@ From the original settings to the tuned setup, throughput went from **1.227 to 1
   <figcaption class="small text-body-secondary">Candidate counts follow a similar pattern in both windows. With the cap of four, most queries span several forwards. Prefix-cache stage timings appear during the tuned run.</figcaption>
 </figure>
 
-Overall padding fell from **22.8% to 5.3%**. Mean NDCG@10 was **0.850626** for the original settings and **0.850785** for the tuned run. The top-ten product set changed on **23 queries**.
+Overall padding fell from **22.8% to 5.3%**, and sampled peak VRAM fell from **1,904 MiB to 1,696 MiB**. Mean NDCG@10 was **0.850626** for the original settings and **0.850785** for the tuned run. The top-ten product set changed on **23 queries**.
 
 <figure class="my-4 article-figure article-figure-wide">
   <a href="./images/gpu_lab_quality.png"><img src="./images/gpu_lab_quality.png" alt="Grafana plots ranking quality and shows lower batch padding and overall padding in the tuned run." loading="lazy" decoding="async"></a>
   <figcaption class="small text-body-secondary">Ranking quality is shown as a rolling mean. The padding panels show how length ordering and the smaller batch cap reduced the share of allocated token slots used for padding.</figcaption>
 </figure>
 
-## One query from the logs
+## Two queries from the logs
+
+### The tarot query
 
 The query **“ultimate guard french tarot”** had 48 candidates. The table shows six products from the December 20 replay with reusable candidate-batch buffers, with titles shortened for readability. The score columns give the logged **`yes_logit - no_logit`** for each item in the December 14 cache-off control and the December 20 replay. Both used the same checkpoint, candidate order, and encoded prompts for this query. The offline evaluator writes the two original logits separately to `predictions.parquet`. [Scoring code][runtime] · [Offline evaluator][trainer]
 
-| Rank in latest replay | Product | ESCI label | Cache off | Reusable batch KV |
+| Rank in Dec 20 replay | Product | ESCI label | Cache off | Reusable batch KV |
 | ---: | --- | --- | ---: | ---: |
 | 1 | Ultimate Guard French Tarot XenoSkin deck box | E · Exact | 2.296875 | 2.296875 |
 | 2 | Ultimate Guard French Tarot-size sleeves, 10 packs | E · Exact | 1.9453125 | 1.953125 |
@@ -172,11 +180,28 @@ The query **“ultimate guard french tarot”** had 48 candidates. The table sho
 
 The first two products are Exact, and another Exact ended up at rank nine. The Irrelevant item at rank seven also outranked a Complement. NDCG@10 for this query was **0.8223** in both captures.
 
-The same request shows what the cache does. The latest server log records **13,233 input tokens**, **13,740 padded slots** in full-context units, and **12 scoring forwards** of four candidates each. It reused a **152-token request prefix**, including **142 fixed tokens** carried over from startup. The reuse count was **7,286 logical input positions**, or `152 × (48 − 1) + 142`. The client measured **637.2 ms**. The server recorded **15.2 ms** for prompt encoding and **595.3 ms** for inference. These are timings for one request, and the replay summaries above describe the workload as a whole. The source is request 1 from `t4-reusable-batch-kv-128-reverse-9e9fd29b36f3`.
+The December 20 server log records **13,233 input tokens**, **13,740 allocated token slots** including padding, and **12 scoring forwards** of four candidates each. It reused a **152-token request prefix**, including **142 fixed tokens** carried over from startup. The reuse count was **7,286 logical input positions**, or `152 × (48 − 1) + 142`. The client measured **637.2 ms**. The server recorded **15.2 ms** for prompt encoding and **595.3 ms** for inference. These are timings for one request, and the replay summaries above describe the workload as a whole. The source is request 1 from `t4-reusable-batch-kv-128-reverse-9e9fd29b36f3`.
+
+### A cleaner ordering for `ikea drill`
+
+In the 1,000-query replay with preallocated request KV storage, **“ikea drill”** had 16 candidates. The top ten came back in the order **E E S S C C I I I I**, giving this request an **NDCG@10 of 1.0000**. Here is one product from each grade, with shortened titles and the logged `yes_logit - no_logit` scores.
+
+| Rank | Product | ESCI label | Ranking score |
+| ---: | --- | --- | ---: |
+| 1 | IKEA FIXA cordless screwdriver/drill | E · Exact | 2.734375 |
+| 3 | TACKLIFE SDP51DC cordless screwdriver | S · Substitute | −0.5546875 |
+| 6 | IKEA FIXA drill template | C · Complement | −1.140625 |
+| 7 | IKEA steel kitchen organizer rail | I · Irrelevant | −1.1640625 |
+
+The substitute screwdriver comes ahead of the drill template. The IKEA kitchen organizer lands below both, even though its brand matches the query. The source is request 227 from `t4-preallocated-prefix-1000-c8b82cab8fc3`.
 
 ## Next experiments
 
-Today's batches come from one query at a time. The next thing I want to measure is what happens when candidates from concurrent requests can fill the empty slots in a batch. The same experiment can track queue wait, p95, and throughput as load increases. A C++ serving path is also on the list. It was my first programming language, and this would be a chance to revisit it with a workload and baseline already in place. A Rust implementation could run through the same benchmarks.
+Today's batches come from one query at a time. The next thing I want to measure is what happens when candidates from concurrent requests can fill the empty slots in a batch. A load test can vary concurrency and measure the effect on throughput, queue wait, and client p95. A C++ serving path is also on the list. It was my first programming language, and this would be a chance to revisit it with a workload and baseline already in place. A Rust implementation could run through the same benchmarks.
+
+The FP16 run also gives me a baseline for weight quantization. I'd start with 8-bit weights from the same checkpoint, then try 4-bit weights if the serving runtime has suitable T4 kernels. With the replay, batch cap, and cache mode fixed, I can compare peak VRAM, QPS, client p95, and NDCG@10. Smaller weights reduce storage, and the effect on latency depends on the kernels and the cost of converting the weights during inference. [Quantization options][quantization]
+
+I also want to improve **NDCG@10 on held-out queries**. One training experiment is to keep the pair budget fixed and sample more within-query comparisons that the current reranker gets wrong.
 
 The runner also provides a starting point for a more automated tuning loop. An agent could propose a small change, run the same replay within a time and compute budget, and report what happened to performance and ranking. I'd still decide what the results mean and which experiment comes next.
 
@@ -193,3 +218,6 @@ The runner also provides a starting point for a more automated tuning loop. An a
 [prompt]: https://github.com/texnedo/product_reco_gpu_lab/blob/4af452183168e701b083eef9c97eb2ac3ad1ea2b/config/prompts/esci_v1.txt
 [kv-theory]: https://huggingface.co/docs/transformers/main/en/cache_explanation
 [prefix-impl]: https://github.com/texnedo/product_reco_gpu_lab/blob/4af452183168e701b083eef9c97eb2ac3ad1ea2b/src/prefix_cache.py
+[esci]: https://github.com/amazon-science/esci-data
+[qwen]: https://huggingface.co/Qwen/Qwen3-Reranker-0.6B
+[quantization]: https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes
