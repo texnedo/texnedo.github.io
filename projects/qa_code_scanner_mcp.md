@@ -5,15 +5,15 @@ summary: An experiment in helping coding agents find relevant code and answer qu
 tags: [AI agents, Code search, MCP]
 ---
 
-Agents already navigate codebases quite well with text search, file reads, and a few iterations to trace the logic. What could a specialized retrieval tool improve?
+I started `qa_code_scanner_mcp` to learn how retrieval-augmented generation (RAG) works on a codebase and how a coding agent can use that search through the Model Context Protocol (MCP). Agents already navigate code well with text search and file reads. Building my own tool gave me a way to see what embeddings and static analysis could add. [Project repository](https://github.com/texnedo/qa_code_scanner_mcp)
 
-I started [qa_code_scanner_mcp](https://github.com/texnedo/qa_code_scanner_mcp) to explore that question and learn retrieval-augmented generation (RAG), embeddings, and static analysis. Tools for this already existed; building one was a way to understand the difficult parts firsthand.
+At first, it was unclear what to optimize or how to measure progress. The routine was to index a repository, try a few queries, and judge whether the results looked useful. Once the retrieval pipeline worked, ordinary search and file reads still gave the agent a strong baseline for answer quality. I chose **token use per code investigation question** as the primary metric. The goal was to bring it down while keeping answers correct and complete.
 
-At first, progress meant indexing a repository, trying queries, and judging whether the results looked useful. Once the basic features worked, that stopped being enough. With capable agents already setting a high quality bar, the target became more specific: **answer the same code questions with fewer tokens, while preserving correctness and completeness.**
+In one [Hugging Face Transformers repo](https://github.com/huggingface/transformers) benchmark, the agent used substantially fewer tokens with MCP on some tasks. Across all 36 matched pairs in that benchmark, the median change in total token use was a small increase.
 
 ## The retrieval pipeline
 
-The system scans a repository, builds local indexes, and exposes search through a FastAPI service and a Model Context Protocol (MCP) stdio proxy. The agent still investigates the code and writes the answer.
+The system scans a repository, builds local indexes, and exposes search through a FastAPI service and an MCP stdio proxy. The agent still investigates the code and writes the answer.
 
 The main pieces are:
 
