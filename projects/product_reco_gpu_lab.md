@@ -6,11 +6,11 @@ tags: [GPU inference, Azure ML, Ranking]
 wide_figures: true
 ---
 
-I started this lab to get hands-on experience optimizing language-model inference. A small model gave me something I could serve myself, so I could work through what happens during a request, change how the server runs it, and measure where the time goes.
+Started this lab to get hands-on experience optimizing language-model inference. A small model gave me something I could serve myself, so I could work through what happens during a request, change how the server runs it, and measure where the time goes.
 
-Product ranking was a natural fit given my background in ads. Amazon's ESCI dataset supplied real shopping queries, candidate products, and relevance judgments, and Qwen3-Reranker-0.6B was small enough to run on a single T4. Getting it ready for that workload became a learning project of its own. It gave me a reason to work through LoRA and run GPU fine-tuning jobs in Azure ML before getting to the serving experiments.
+Product ranking was a natural fit given my background in ads. Amazon's ESCI dataset supplied real shopping queries, candidate products, and relevance judgments, and Qwen3-Reranker-0.6B was small enough to run on a single T4. Getting it ready for that workload became a learning project of its own. It gave me a reason to work through LoRA and run GPU fine-tuning jobs in Azure ML before getting to the serving experiments. Batching appeared to be more nuanced then I thought initially, but with later KV caching optimizations allowed to boost QPS even on the same T4 setup.
 
-A coding agent helped build the lab and served as a tutor along the way. Part of the exercise was being able to read, modify, and debug the code as if I'd written it myself. The experiments gave me a way to check my understanding against what actually happened on the GPU. [Project repository][repo]
+A coding agent helped build the lab and was used as a tutor along the way as this is a primary goal here. Part of the exercise was being able to read, modify, and debug the code as if I'd written it myself. The experiments gave me a way to check my understanding against what actually happened on the GPU. [Project repository][repo]
 
 ## Teaching the reranker what relevance means
 
