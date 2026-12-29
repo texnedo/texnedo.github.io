@@ -1,0 +1,4 @@
+interface:
+  display_name: "Article Transcript Drafter"
+  short_description: "Turn transcripts into grounded technical drafts"
+  default_prompt: "Use $draft-article-from-transcript to turn my transcript into a personal, evidence-grounded technical article draft."
