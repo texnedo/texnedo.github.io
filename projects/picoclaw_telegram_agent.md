@@ -1,11 +1,11 @@
 ---
 title: Building a personal Telegram agent with PicoClaw
 date: '2026-12-26'
-summary: How I used PicoClaw and Telegram to save links, read news briefs, and run longer tasks on a small Azure VM.
+summary: How I used PicoClaw and Telegram to run scheduled market scans, stock checks, and news briefs on a small Azure VM.
 tags: [AI agents, PicoClaw, Telegram]
 ---
 
-Reading about OpenClaw made me curious about using an agent outside of coding and other work related purpouses. Could I message one from my phone to save an article, catch up on the news, or check for a deal, while keeping control over what it could do on the machine?
+Reading about OpenClaw made me wonder how an AI agent might fit into my routine outside work and coding. The idea was to give it workflows it could run on a schedule, from scanning product listings for deals that matched my criteria to monitoring stocks and sending news briefs through Telegram. I could also message it directly to save an article. The challenge was to keep those workflows running on a tight budget while controlling what the agent could do on the machine.
 
 The experiment runs on a small Azure Linux VM. [PicoClaw](https://github.com/sipeed/picoclaw) is a lightweight agent written in Go. Telegram handles requests and results, and a private GitHub repository holds the skills, scripts, and versioned settings. The PicoClaw gateway and queue worker call models deployed in Microsoft Foundry (formerly Azure AI Foundry) over an API. [Microsoft Foundry on Azure](https://azure.microsoft.com/en-us/products/ai-foundry/)
 
