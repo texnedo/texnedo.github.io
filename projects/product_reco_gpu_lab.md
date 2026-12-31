@@ -6,8 +6,8 @@ tags: [GPU inference, Azure ML, Ranking]
 wide_figures: true
 ---
 
-<figure class="mb-4">
-  <a href="./images/gpu_lab_main_images_qps.png"><img class="mt-0 mb-2" src="./images/gpu_lab_main_images_qps.png" width="2494" height="824" alt="Grafana chart showing ranking throughput rising from about 1.2 to about 1.8 requests per second after tuning on a single T4."></a>
+<figure class="mb-4 article-figure article-figure-wide article-figure-fit">
+  <a href="./images/gpu_lab_main_images_qps.png"><img src="./images/gpu_lab_main_images_qps.png" alt="Grafana chart showing ranking throughput rising from about 1.2 to about 1.8 requests per second after tuning on a single T4."></a>
   <figcaption class="small text-body-secondary">Ranking throughput before and after tuning on the same T4.</figcaption>
 </figure>
 
