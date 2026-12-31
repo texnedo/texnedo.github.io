@@ -6,6 +6,11 @@ tags: [GPU inference, Azure ML, Ranking]
 wide_figures: true
 ---
 
+<figure class="mb-4">
+  <a href="./images/gpu_lab_main_images_qps.png"><img class="mt-0 mb-2" src="./images/gpu_lab_main_images_qps.png" width="2494" height="824" alt="Grafana chart showing ranking throughput rising from about 1.2 to about 1.8 requests per second after tuning on a single T4."></a>
+  <figcaption class="small text-body-secondary">Ranking throughput before and after tuning on the same T4.</figcaption>
+</figure>
+
 I started this lab to get hands-on experience optimizing language-model inference. A small model gave me something I could serve myself, so I could work through what happens during a request, change how the server runs it, and measure where the time goes.
 
 Product ranking was a natural fit given my background in ads. Amazon's ESCI dataset supplied real shopping queries, candidate products, and relevance judgments, and Qwen3-Reranker-0.6B was small enough to run on a single T4. [ESCI dataset][esci] · [Qwen model card][qwen]
