@@ -14,6 +14,10 @@ layout: articles
     <div class="article-content">
         {{ content }}
     </div>
+    <footer class="mt-4 pt-3 border-top text-body-secondary small">
+        <p class="mb-1">&copy; {{ page.date | date: '%Y' }} Vladimir Nedashkovskiy</p>
+        <p class="mb-0">I wrote this article in a personal capacity, independently of my current and former employers. The views expressed here are my own.</p>
+    </footer>
 </article>
 
 <script type="module">

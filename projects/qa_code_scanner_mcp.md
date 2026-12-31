@@ -5,7 +5,7 @@ summary: An experiment in helping coding agents find relevant code and answer qu
 tags: [AI agents, Code search, MCP]
 ---
 
-I started `qa_code_scanner_mcp` to learn how retrieval-augmented generation (RAG) works on a codebase and how a coding agent can use that search through the Model Context Protocol (MCP). Agents already navigate code well with text search and file reads. Building my own tool gave me a way to see what embeddings and static analysis could add. [Project repository](https://github.com/texnedo/qa_code_scanner_mcp)
+I started `qa_code_scanner_mcp` to learn how [RAG][rag] works on a codebase and how a coding agent can use that search through [MCP][mcp]. Agents already navigate code well with text search and file reads. Building my own tool gave me a way to see what embeddings and static analysis could add. [Project repository](https://github.com/texnedo/qa_code_scanner_mcp)
 
 At first, it was unclear what to optimize or how to measure progress. The routine was to index a repository, try a few queries, and judge whether the results looked useful. Once the retrieval pipeline worked, ordinary search and file reads still gave the agent a strong baseline for answer quality. I chose **token use per code investigation question** as the primary metric. The goal was to bring it down while keeping answers correct and complete.
 
@@ -20,9 +20,9 @@ The main pieces are:
 - **Source chunks.** Python AST parsing preserves functions, classes, qualified names, and source ranges. Other supported languages use tree-sitter where available. Long definitions are split into smaller windows, retaining their owning symbol. Specialized extractors also capture dependencies, entry points, API schemas, configuration, and I/O signals.
 - **Hybrid retrieval.** BM25 replaced the initial TF-IDF idea for lexical search, alongside dense search with `BAAI/bge-m3` and normalized vectors in FAISS. Paths, signatures, docstrings, and source provide context for semantic matches, while BM25 preserves exact-term matches. Code and cards have separate indexes. Early model choices came from inspecting retrieval results; proper benchmarking came later.
 - **Precomputed relationships.** Joern Code Property Graphs produce function, call-edge, and bounded multi-hop path cards. Python AST analysis adds import and imported-symbol relationships, precomputing some navigation the agent would otherwise reconstruct. These are static approximations, with resolution and coverage limits.
-- **Optional LLM summaries.** Smaller GPT models hosted on Azure summarize bounded bundles of extracted facts into searchable flow cards, retaining source references and fact IDs. Deterministic-only card variants provide a comparison without generated summaries.
+- **Optional LLM summaries.** Smaller GPT models hosted on Azure (Foundry) summarize bounded bundles of extracted facts into searchable flow cards, retaining source references and fact IDs. Deterministic-only card variants provide a comparison without generated summaries.
 
-For the Transformers snapshot used in the December 6 run, the two indexes contain **379,043 records: 164,018 code/window records and 215,025 deterministic cards**. The code count includes 158,337 original records plus 5,681 additional dense windows from the [R1-B source-window work][source-windows]. These are indexed units, not distinct functions. Older experiments below used earlier code-index variants.
+For the Transformers snapshot used in the December 6 run, the two indexes contain **379,043 records: 164,018 code/window records and 215,025 deterministic cards**. The code count includes 158,337 original records plus 5,681 additional dense windows from the [R1-B source-window work][source-windows]. These are indexed units (code chunks or text blocks etc.), not distinct functions. Older experiments below used earlier code-index variants.
 
 ```mermaid
 flowchart TD
@@ -55,7 +55,7 @@ Several limits compete: candidates admitted per file, symbols displayed per file
 
 ## Making the experiments useful
 
-Strong models helped draft the benchmark questions; references and expected behavior were then checked against pinned source. Recent work focuses on the [Hugging Face Transformers repository](https://github.com/huggingface/transformers), following earlier experiments with repositories such as RecAI. The example below uses source commit `07338b6c74a578868368e6e549dea83414e4b8cb`.
+Strong models helped draft the benchmark questions; references and expected behavior were then checked against pinned source. Recent work focuses on the [Hugging Face Transformers](https://github.com/huggingface/transformers), following earlier experiments with repositories such as RecAI.
 
 The questions go beyond “where is this function?” They ask about debugging scenarios and interactions across modules: attention and masking, generation and caching, Trainer callbacks, cancellation, or multimodal inputs. A main Transformers benchmark uses **12 questions × 3 repeats**, with fresh sessions and the same model settings and source snapshot across conditions. A shell/MCP comparison therefore has 72 sessions.
 
@@ -168,9 +168,9 @@ The [latest live four-question pilot, on December 6][dec-pilot], was also more e
 
 ## Development setup
 
-Development started on an Azure Machine Learning (AML) `Standard_D16ds_v5` compute instance. The built-in VS Code integration made it a convenient place to get going, but the cost became hard to justify for routine development.
+Development started on a `Standard_D16ds_v5` compute instance in [Azure ML][azure-ml]. The built-in VS Code integration made it a convenient place to get going, but the cost became hard to justify for routine development.
 
-The planned setup separates coding and agent work onto a customized `Standard_B4as_v2` dev VM, with a GPU-enabled VM started on demand for embedding models. AML would be reserved for training jobs.
+The planned setup separates coding and agent work onto a customized `Standard_B4as_v2` dev VM, with a GPU-enabled VM started on demand for embedding models. Azure ML would be reserved for training jobs.
 
 VS Code Remote SSH with the Codex CLI running on the remote box has already proved convenient: the editor stays local, while the project, tools, and agents run together on the VM.
 
@@ -189,3 +189,6 @@ For me, the main outcome has been learning how to approach an AI-assisted projec
 [source-windows]: https://github.com/texnedo/qa_code_scanner_mcp/blob/main/docs/research/R1B_SOURCE_WINDOWS_20261101_REPORT.md
 [questions]: https://github.com/texnedo/qa_code_scanner_mcp/blob/main/benchmarks/code_rag/transformers_deep_navigation_20261206/questions.jsonl
 [dec-diagnosis]: https://github.com/texnedo/qa_code_scanner_mcp/blob/main/docs/research/LUNA_MORE_RESULTS_20261206_DIAGNOSIS.md
+[rag]: https://en.wikipedia.org/wiki/Retrieval-augmented_generation
+[mcp]: https://en.wikipedia.org/wiki/Model_Context_Protocol
+[azure-ml]: https://en.wikipedia.org/wiki/Microsoft_Azure#Azure_AI

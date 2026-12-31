@@ -10,7 +10,7 @@ I started this lab to get hands-on experience optimizing language-model inferenc
 
 Product ranking was a natural fit given my background in ads. Amazon's ESCI dataset supplied real shopping queries, candidate products, and relevance judgments, and Qwen3-Reranker-0.6B was small enough to run on a single T4. [ESCI dataset][esci] · [Qwen model card][qwen]
 
-Getting it ready for that workload became a learning project of its own. It gave me a reason to work through LoRA and run GPU fine-tuning jobs in Azure ML before getting to the serving experiments. Batching turned out to be more nuanced than I expected. On the same T4, the tuned setup delivered **56.7% more queries per second (QPS)** than the uncached batch-32 baseline on a matched 512-query replay.
+Getting it ready for that workload became a learning project of its own. It gave me a reason to work through LoRA and run GPU fine-tuning jobs in [Azure ML][azure-ml] before getting to the serving experiments. Batching turned out to be more nuanced than I expected. On the same T4, the tuned setup delivered **56.7% higher [QPS][qps]** than the uncached batch-32 baseline on a matched 512-query replay.
 
 A coding agent helped build the lab and doubled as a tutor. Part of the exercise was being able to read, modify, and debug the code as if I'd written it myself. The experiments gave me a way to check my understanding against what actually happened on the GPU. [Project repository][repo]
 
@@ -221,3 +221,5 @@ The runner also provides a starting point for a more automated tuning loop. An a
 [esci]: https://github.com/amazon-science/esci-data
 [qwen]: https://huggingface.co/Qwen/Qwen3-Reranker-0.6B
 [quantization]: https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes
+[azure-ml]: https://en.wikipedia.org/wiki/Microsoft_Azure#Azure_AI
+[qps]: https://en.wikipedia.org/wiki/Queries_per_second
