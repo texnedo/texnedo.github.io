@@ -96,6 +96,18 @@ Here is the original Trainer task given to the agent in the December 6 run:
 >
 > Explain why targets can reach the model and training can succeed while evaluation labels are absent. Identify the smallest configuration correction and show why disabling column removal alone would not restore metrics. Specify assertions for a regression that follows the target from the dataset to the metric callback.
 
+### What a correct answer should establish
+
+The expected answer separates **inputs accepted by the model** from **labels recognized by Trainer**.
+
+1. **Input filtering preserves `targets`.** For this torch Dataset, [`_get_dataloader`][tf-dataloader] wraps the collator. The [forward-signature columns][tf-signature-columns] and [`RemoveColumnsCollator`][tf-remove-columns] retain `targets` and remove `trace_id`. The [default collator][tf-default-collator] keeps `targets` under that name; only `label` and `label_ids` receive special renaming.
+2. **Label discovery still returns an empty list.** [Trainer initialization][tf-label-setup] uses [`find_labels`][tf-find-labels], which looks for parameters containing `label` in this model's signature. `targets` does not qualify, so `trainer.label_names == []`.
+3. **Successful training does not imply evaluation labels exist.** [`compute_loss`][tf-compute-loss] can use the model-returned loss. In [`prediction_step`][tf-prediction-step], empty `label_names` makes `has_labels` false. The separate [`can_return_loss`][tf-can-return-loss] check is also false for this signature. Labels remain `None`; `ignore_keys=["loss"]` keeps the auxiliary loss out of the prediction payload.
+4. **The metrics gate explains the symptom.** The [evaluation loop][tf-metrics-gate] requires both accumulated predictions and labels before calling `compute_metrics`. Predictions alone are insufficient.
+5. **The correction and regression must follow the same contract.** Set `TrainingArguments(label_names=["targets"])` before constructing Trainer. Disabling column removal alone cannot repair label discovery. Check that collation retains `targets`, removes `trace_id`, and that prediction returns the dataset targets as `label_ids` and passes them to the metric callback. These are expected assertions, not claims of executed tests.
+
+### The query and response
+
 To investigate that task, the agent generated this search query. The MCP proxy binds the repository and retrieval settings and forwards the request to the HTTP `/query` API:
 
 ```json
@@ -150,7 +162,68 @@ The API returns pointer text, which MCP delivers in this compact V3 format. Belo
 
 Each pointer stores `[name, retrieval origins, score, line range]`; the enclosing group supplies the parent name. `b` means BM25, `d` dense retrieval, and `g` Joern function-card origin. The `rrf` values are rank-fusion scores. `more_files=true` signals eligible files left in the admitted pool, whose coverage remains bounded by retrieval and admission.
 
-This example also exposes the selection problem: [11 of the 13 annotated helper names][dec-diagnosis] appeared in raw retrieval, but only three survived admission and reached delivery. The agent could still recover through source reads: its final answer met all five assessed requirements, but the pair's estimated model cost was **14.4% higher than shell**.
+### What MCP covered
+
+The full response included **two of the four annotated source files and three of the thirteen annotated helper names**:
+
+| Pinned source | Delivered pointers matching the annotated helpers |
+| --- | --- |
+| [`trainer.py`][tf-trainer] | `Trainer.__init__`, `Trainer.prediction_step` |
+| [`trainer_utils.py`][tf-remove-columns] | `RemoveColumnsCollator._remove_columns` |
+| [`utils/generic.py`][tf-find-labels] | None: no pointers to `find_labels` or `can_return_loss` |
+| [`data/data_collator.py`][tf-default-collator] | None |
+
+The other six returned files were test/example files and `modeling_utils.py`. [Eleven of the thirteen annotated helpers][dec-diagnosis] were present in raw retrieval, but only three survived admission; the two label-discovery helpers were absent from the finite raw pools. Those counts measure coverage of known annotations, not complete semantic recall or precision.
+
+MCP supplied useful entry points, but an agent still had to connect input filtering, label discovery, and callback gating. A pointer to the right file did not necessarily expose the required helper within it.
+
+### How the agent used it
+
+1. **One optional MCP call came first.** The agent requested eight files, received the response above, and made no follow-up MCP query despite `more_files=true`.
+2. **The first source command used returned locations.** It printed ranges for Trainer initialization, `_remove_unused_columns`, [`prediction_step`][tf-prediction-step], `predict`, and `RemoveColumnsCollator`. This was a concrete use of the pointers, although the torch Dataset route needed the collator wrapper rather than the separate datasets.Dataset column-removal branch.
+3. **Ordinary search filled the gaps.** A later command included `rg -n "def find_labels" src/transformers`; subsequent reads opened [`utils/generic.py`][tf-find-labels] and the [default collator][tf-default-collator], neither of which appeared in the MCP file list. Other reads inspected signature columns and the metrics gate.
+4. **Some reads needed correction.** The agent printed `data_collator.py:700–770` before reading the relevant `122–158` range. A search found `compute_loss` at line 2077, but the accompanying read targeted `3770–3855`; the next command corrected that location. Even then, its `2077–2145` slice stopped before the [model-returned-loss assignment at line 2150][tf-compute-loss].
+
+These commands show source acquisition, not proof that every printed line informed the answer. They do show where a useful initial pointer response coexisted with extra navigation.
+
+### Final answer, quality, and cost
+
+The final answer opened with the right distinction:
+
+> `targets` is preserved and reaches `forward`, but it is not recognized as a label by Trainer.
+
+It then explained empty `label_names`, the prediction/metrics gates, the explicit `label_names=["targets"]` correction, and proposed regression assertions. The saved source-assisted controller review marked **all five requirements met, correctness 3/3, and no critical error**. The shell answer also met all five requirements. This was not independent validation, and the agent did not execute the proposed regression tests.
+
+For this single matched pair, the [recorded comparison][dec-pilot] was:
+
+| Measure | Shell | MCP plus shell |
+| --- | ---: | ---: |
+| Source commands | 3 | 6 |
+| Session model requests | 4 | 8 |
+| Total tokens | 70,349 | 165,875 |
+| Uncached tokens | 34,893 | 29,811 |
+| Estimated model cost | $0.00911 | $0.01042 |
+
+MCP reached a complete answer, but estimated cost was **14.4% higher**. Lower uncached usage did not offset the additional cached history and output. This case separates three questions that are easy to conflate: did retrieval expose useful evidence, did the agent produce a correct answer, and did the overall workflow become cheaper?
+
+## A workflow question that used fewer tokens
+
+Continuous batching provides a contrasting case from an [earlier Luna benchmark][no-llm-report]. The original [workflow question][workflow-questions], with the shared answer-format instructions omitted, was:
+
+> Trace one request through synchronous continuous batching with the FIFO scheduler and no tensor parallelism, from ContinuousBatchingManager.add_request to delivered outputs and released request cache ownership. Explain RequestState, input/waiting/active queues, admission and capacity checks, batch tensors, model execution/sampling, token/state updates and OutputRouter delivery. Compare normal completion and cancellation, and distinguish block ownership release from reusable prefix-cache retention. Async double-buffering and other scheduler policies are outside scope.
+
+A complete answer connects [request ingress][tf-batching-api], [FIFO scheduling][tf-batching-scheduler], batch/model execution and output routing, then explains [cache ownership release][tf-batching-cache] on completion or cancellation. Released request ownership does not mean every block immediately becomes free: completed prefix blocks can remain cached for reuse.
+
+This experiment used the older C3 pointer format and one required agent-authored MCP call before source reads. It is a different setup from the later optional-MCP Trainer case. All six answers across three matched pairs met the five assessed requirements and received **3/3 correctness** in the saved source-assisted review.
+
+| Repeat | Shell total tokens | MCP total tokens | Total change | Uncached change |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 278,277 | 175,272 | −37.0% | −18.5% |
+| 2 | 316,433 | 188,387 | −40.5% | −20.6% |
+| 3 | 168,021 | 214,194 | +27.5% | −21.8% |
+| **Paired median** | — | — | **−37.0%** | **−20.6%** |
+
+In the first two pairs, source commands fell from seven to four and five respectively; the third pair used five in each condition. That is consistent with less navigation, although command count alone cannot explain token usage. The third repeat still spent more total tokens despite a correct answer and lower uncached usage. Three repeats of a familiar question show a task-specific opportunity, not a dependable general saving.
 
 ## What the results say so far
 
@@ -192,3 +265,18 @@ For me, the main outcome has been learning how to approach an AI-assisted projec
 [rag]: https://en.wikipedia.org/wiki/Retrieval-augmented_generation
 [mcp]: https://en.wikipedia.org/wiki/Model_Context_Protocol
 [azure-ml]: https://en.wikipedia.org/wiki/Microsoft_Azure#Azure_AI
+[tf-trainer]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py
+[tf-dataloader]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py#L1003-L1007
+[tf-signature-columns]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py#L1166-L1180
+[tf-remove-columns]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer_utils.py#L997-L1015
+[tf-default-collator]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/data/data_collator.py#L122-L155
+[tf-label-setup]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py#L518-L521
+[tf-find-labels]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/utils/generic.py#L635-L648
+[tf-compute-loss]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py#L2108-L2150
+[tf-prediction-step]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py#L3118-L3195
+[tf-can-return-loss]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/utils/generic.py#L619-L632
+[tf-metrics-gate]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/trainer.py#L2976-L2987
+[workflow-questions]: https://github.com/texnedo/qa_code_scanner_mcp/blob/main/benchmarks/code_rag/transformers_v2/questions.jsonl
+[tf-batching-api]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/generation/continuous_batching/continuous_api.py
+[tf-batching-scheduler]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/generation/continuous_batching/scheduler.py
+[tf-batching-cache]: https://github.com/huggingface/transformers/blob/07338b6c74a578868368e6e549dea83414e4b8cb/src/transformers/generation/continuous_batching/cache.py
