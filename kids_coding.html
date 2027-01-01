@@ -52,6 +52,14 @@
             width: 90%;
             max-width: 600px;
         }
+        .featured-game {
+            background: #102d46;
+            color: white;
+        }
+        .featured-game kbd {
+            background: #294963;
+            border-bottom: 2px solid #55728c;
+        }
         iframe {
             width: 100%;
             height: 400px;
@@ -110,7 +118,17 @@
     </section>
 
     <div class="container">
-        <div class="game-list" id="gameList"></div>
+        <div class="game-list" id="gameList">
+            <section class="game-item featured-game d-flex flex-wrap align-items-center justify-content-between gap-3 p-4 rounded-3">
+                <div>
+                    <h2 class="h3 fw-bold">The Daily Scroll</h2>
+                    <p class="mb-0"><kbd>WASD</kbd> to move &nbsp; <kbd>Space</kbd> to skip</p>
+                </div>
+                <a class="btn btn-danger fw-bold px-4 py-2" href="kids_projects/the-daily-scroll.html" aria-label="Play The Daily Scroll">
+                    <span aria-hidden="true">▶</span> Play
+                </a>
+            </section>
+        </div>
     </div>
 
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3965206622799179"
@@ -118,10 +136,10 @@
      
     <script>
         const games = [
-            { title: "Cat Game Shooter", url: "CatGameShooter.html" },
-            { title: "Don't Hit The Lambo Game", url: "DontHitTheLambo.html" },
-            { title: "Birth Day Present MS Style Game", url: "BDayGame_MS_Style.html" },
-            { title: "Traffic Light (alpha)", url: "traffic_light_v2_alpha.html"}
+            { title: "Cat Game Shooter", url: "kids_projects/CatGameShooter.html" },
+            { title: "Don't Hit The Lambo Game", url: "kids_projects/DontHitTheLambo.html" },
+            { title: "Birth Day Present MS Style Game", url: "kids_projects/BDayGame_MS_Style.html" },
+            { title: "Traffic Light (alpha)", url: "kids_projects/traffic_light_v2_alpha.html" }
             // Add more games here as needed
         ];
 
@@ -142,6 +160,7 @@
 
             const iframe = document.createElement('iframe');
             iframe.src = game.url;
+            iframe.title = game.title;
 
             gameItem.appendChild(gameTitle);
             gameItem.appendChild(iframe);
