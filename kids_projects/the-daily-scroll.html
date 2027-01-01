@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>The Daily Scroll – Ilia's Games</title>
+    <style>
+        body {
+            margin: 0;
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            background: #102d46;
+            color: white;
+            font: 16px Arial, sans-serif;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 12px;
+        }
+        a, button {
+            padding: 12px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        a:hover, button:hover {
+            background: #294963;
+        }
+        @media (max-width: 420px) {
+            strong { display: none; }
+        }
+        iframe {
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            border: 0;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="../kids_coding.html">← All games</a>
+        <strong>The Daily Scroll</strong>
+        <button type="button" id="fullscreen">⛶ Full screen</button>
+    </header>
+    <iframe title="The Daily Scroll" src="TDS%200.1%20Web/The%20Daily%20Scroll.html" allowfullscreen></iframe>
+    <script>
+        const game = document.querySelector('iframe');
+
+        function focusGame() {
+            // Godot listens for keyboard input on the canvas inside the frame.
+            game.contentDocument.getElementById('canvas')?.focus();
+        }
+
+        // Use the whole browser window when native full screen is unavailable.
+        function useFullWindow() {
+            document.querySelector('header').remove();
+            focusGame();
+        }
+
+        if (document.fullscreenEnabled) {
+            document.getElementById('fullscreen').addEventListener('click', () => {
+                game.requestFullscreen().catch(useFullWindow);
+            });
+            document.addEventListener('fullscreenchange', focusGame);
+        } else {
+            useFullWindow();
+        }
+    </script>
+</body>
+</html>
